@@ -1,5 +1,9 @@
 # voca-server
 
+[![GitHub](https://img.shields.io/badge/GitHub-Wereling1992%2Fvoca-server-blue?logo=github)](https://github.com/Wereling1992/voca-server)
+[![Docker Pulls](https://img.shields.io/docker/pulls/wereling1992/voca-server)](https://hub.docker.com/r/wereling1992/voca-server)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
 Extremely fast **English** Text-to-Speech server powered by [sultson/voca](https://github.com/sultson/voca) (Rust rewrite of [tiny-voca](https://github.com/n4ze3m/tiny-voca)).
 
 OpenAI-compatible API · **CPU-only** · ~20 MB model · single binary
