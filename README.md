@@ -1,35 +1,33 @@
 # voca-server
 
+Extremely fast English text to speech, powered by [sultson/voca](https://github.com/sultson/voca) (a Rust rewrite of [n4ze3m/tiny-voca](https://github.com/n4ze3m/tiny-voca)). It speaks the OpenAI speech API, so any tool that already talks to OpenAI can point here instead.
+
 [![Docker Pulls](https://img.shields.io/docker/pulls/wereling1992/voca-server)](https://hub.docker.com/r/wereling1992/voca-server)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/github/license/Wereling1992/voca-server.svg)](LICENSE)
 
-Extremely fast **English** Text-to-Speech server, powered by [sultson/voca](https://github.com/sultson/voca) (a Rust rewrite of [n4ze3m/tiny-voca](https://github.com/n4ze3m/tiny-voca)). It speaks the OpenAI speech API, so any tool that already talks to OpenAI can point here instead.
-
-- **Data source** — the model runs locally from inside this image; no cloud service, no external calls.
-- **Runs as** — a standalone Docker container on CPU only. No GPU, no model download step.
-
-**Docker Hub:** [wereling1992/voca-server](https://hub.docker.com/r/wereling1992/voca-server)
+- **Data source:** the model runs locally from inside this image; no cloud service, no external calls
+- **Runs as:** a standalone Docker container on CPU only, no GPU or model download step
 
 Documentation is also available in [繁體中文](README.zh-HK.md).
 
 ## Features
 
-- OpenAI-compatible API (`POST /v1/audio/speech`), so existing OpenAI clients work unchanged
-- **CPU-only** — no GPU required
-- Extremely fast (Rust + tiny model)
-- Model baked into the image (~19 MB), no volume required
-- Two fixed voices (F2 female / M2 male) with OpenAI-style aliases (`alloy`, `nova`, `echo`, `onyx`, …)
-- Tunable delivery — speaking speed, pitch shift, and pitch range
-- Fully offline after pull
-- Optional API key authentication
-- CORS open, so browser-based clients can call it directly
+- **OpenAI-compatible API:** `POST /v1/audio/speech`, so existing OpenAI clients work unchanged.
+- **CPU only:** no GPU required.
+- **Extremely fast:** Rust with a tiny model.
+- **No setup data:** the model is baked into the image (about 19 MB), so no volume is needed.
+- **Two voices:** `F2` (female) and `M2` (male), with OpenAI-style aliases (`alloy`, `nova`, `echo`, `onyx`, …).
+- **Tunable delivery:** speaking speed, pitch shift, and pitch range set how fast and how expressive the voice sounds.
+- **Fully offline:** after the image is pulled it runs on your local network.
+- **Optional API key:** set a shared secret to require authentication.
+- **Open CORS:** browser-based clients can call it directly.
 
 ## Installation
 
 ### Docker (Recommended)
 
 1. Make sure Docker is installed and running.
-2. Pull and start the container:
+2. Start the container:
 
    ```bash
    docker run -d \
@@ -50,11 +48,26 @@ The model is baked into the image (~19 MB), so there is no volume to mount.
 
 ### Docker Compose
 
-```bash
-docker compose up -d
+`docker-compose.yml` in the repository is a ready-to-use example:
+
+```yaml
+services:
+  voca-server:
+    image: wereling1992/voca-server:latest
+    container_name: voca-server
+    ports:
+      - "3420:3420"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3420
+      - API_KEY=MySuperSafeKey
+      - REQUIRE_API_KEY=1
+      - DEFAULT_VOICE=F2
+      - RUST_LOG=voca_server=info
+    restart: unless-stopped
 ```
 
-See `docker-compose.yml` for the full service definition.
+Run it with `docker compose up -d`.
 
 ## Configuration
 
@@ -139,13 +152,13 @@ action:
 
 ## Troubleshooting
 
-- **Nothing on `/health`** — confirm the port mapping (`-p 3420:3420`) and that the container is running: `docker logs voca-server`.
-- **`401 Invalid or missing API key`** — you set `REQUIRE_API_KEY=1`; send the key via `Authorization: Bearer <key>` or `x-api-key: <key>`.
-- **`400 input is empty`** — `input` must be a non-empty string after trimming.
-- **`400 response_format must be wav or pcm`** — only `wav`, `pcm`, and `pcm_s16le` are accepted.
-- **`400 pitch must be a finite number`** — `pitch` may not be `NaN` or infinite; finite values are clamped to ±12 semitones.
-- **Wrong voice** — unknown voice names are passed to the model, which rejects them; use a known voice or alias.
-- **Model not found on startup** — the image bakes the model in; if you run the binary yourself, point `VOCA_HOME` at the folder holding `tiny-voca.safetensors` and `phonemizer/`.
+- **Nothing on `/health`:** confirm the port mapping (`-p 3420:3420`) and that the container is running with `docker logs voca-server`.
+- **`401 Invalid or missing API key`:** you set `REQUIRE_API_KEY=1`; send the key via `Authorization: Bearer <key>` or `x-api-key: <key>`.
+- **`400 input is empty`:** `input` must be a non-empty string after trimming.
+- **`400 response_format must be wav or pcm`:** only `wav`, `pcm`, and `pcm_s16le` are accepted.
+- **`400 pitch must be a finite number`:** `pitch` may not be `NaN` or infinite; finite values are clamped to ±12 semitones.
+- **Wrong voice:** unknown voice names are passed to the model, which rejects them; use a known voice or alias.
+- **Model not found on startup:** the image bakes the model in; if you run the binary yourself, point `VOCA_HOME` at the folder holding `tiny-voca.safetensors` and `phonemizer/`.
 
 ## Building from Source
 
