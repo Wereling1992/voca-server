@@ -11,6 +11,8 @@ Extremely fast **English** Text-to-Speech server, powered by [sultson/voca](http
 
 **Docker Hub:** [wereling1992/voca-server](https://hub.docker.com/r/wereling1992/voca-server)
 
+Documentation is also available in [繁體中文](README.zh-HK.md).
+
 ## Features
 
 - OpenAI-compatible API (`POST /v1/audio/speech`), so existing OpenAI clients work unchanged
