@@ -133,23 +133,6 @@ curl -X POST http://localhost:3420/v1/audio/speech \
   --output out.wav
 ```
 
-## 自動化範例
-
-每日早上用 Home Assistant TTS 播早晨訊息（別名係示例；entity 同文字請按你嘅設定改）：
-
-```yaml
-alias: Morning announcement (voca-server)
-trigger:
-  - platform: time
-    at: "08:00:00"
-action:
-  - service: tts.speak
-    target:
-      entity_id: tts.voca_server
-    data:
-      message: "早晨，而家係八點鐘。"
-```
-
 ## 故障排除
 
 - **`/health` 冇反應：** 確認埠對映（`-p 3420:3420`）同 container 有冇運行，用 `docker logs voca-server` 睇。

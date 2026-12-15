@@ -128,23 +128,6 @@ curl -X POST http://localhost:3420/v1/audio/speech \
   --output out.wav
 ```
 
-## Automation Example
-
-Daily morning announcement over Home Assistant's TTS (example alias; adjust the entity and text to your setup):
-
-```yaml
-alias: Morning announcement (voca-server)
-trigger:
-  - platform: time
-    at: "08:00:00"
-action:
-  - service: tts.speak
-    target:
-      entity_id: tts.voca_server
-    data:
-      message: "Good morning, it is now eight o'clock."
-```
-
 ## Tags
 
 Images are published on Docker Hub:
