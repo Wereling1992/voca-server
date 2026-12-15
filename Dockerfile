@@ -16,7 +16,7 @@ RUN git clone https://github.com/sultson/voca.git /src/voca \
     && cd /src/voca \
     && git checkout "${VOCA_GIT_SHA}"
 
-COPY Cargo.toml /src/voca-server/Cargo.toml
+COPY Cargo.toml Cargo.lock /src/voca-server/
 COPY src /src/voca-server/src
 
 WORKDIR /src/voca-server
@@ -25,7 +25,7 @@ WORKDIR /src/voca-server
 RUN sed -i 's|path = "../voca/crates/tiny-voca"|path = "/src/voca/crates/tiny-voca"|' Cargo.toml \
     && cat Cargo.toml
 
-RUN cargo build --release
+RUN cargo build --release --locked
 
 # ---------------------------------------------------------------------------
 # Stage 2: runtime

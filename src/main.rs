@@ -147,15 +147,23 @@ async fn auth_middleware(
         None => {
             return Err((
                 StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({"error": {"message": "API key required but not configured", "type": "auth_error"}})),
+                Json(
+                    serde_json::json!({"error": {"message": "API key required but not configured", "type": "auth_error"}}),
+                ),
             ));
         }
     };
 
     let mut token: Option<&str> = None;
 
-    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
-        if let Some(rest) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")) {
+    if let Some(auth) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(rest) = auth
+            .strip_prefix("Bearer ")
+            .or_else(|| auth.strip_prefix("bearer "))
+        {
             token = Some(rest.trim());
         }
     }
@@ -169,7 +177,9 @@ async fn auth_middleware(
         Some(t) if t == expected => Ok(next.run(request).await),
         _ => Err((
             StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({"error": {"message": "Invalid or missing API key", "type": "auth_error"}})),
+            Json(
+                serde_json::json!({"error": {"message": "Invalid or missing API key", "type": "auth_error"}}),
+            ),
         )),
     }
 }
@@ -199,6 +209,29 @@ async fn list_models() -> Json<ModelsResponse> {
     })
 }
 
+/// One octave either way, in semitones. Mirrors wyoming-voca so both servers
+/// treat out-of-range pitch requests the same way.
+const PITCH_SHIFT_LIMIT: f32 = 12.0;
+
+/// Clamp a pitch request in semitones to ±12 (one octave).
+///
+/// Non-finite values (NaN, infinities) are rejected by the caller with 400
+/// rather than silently treated as 0, so a broken client sees its mistake.
+fn clamp_pitch_shift(semitones: f32) -> f32 {
+    semitones.clamp(-PITCH_SHIFT_LIMIT, PITCH_SHIFT_LIMIT)
+}
+
+/// Convert semitones to the engine's log-frequency pitch shift.
+fn semitones_to_log_frequency(semitones: f32) -> f32 {
+    semitones * (2f32.ln() / 12.0)
+}
+
+/// `wav` (16-bit PCM container) and raw 16-bit PCM are the only supported
+/// response formats.
+fn is_supported_format(format: &str) -> bool {
+    matches!(format, "wav" | "pcm" | "pcm_s16le")
+}
+
 fn normalize_voice(raw: &str, default: &str) -> String {
     let v = raw.trim().to_uppercase();
     match v.as_str() {
@@ -217,7 +250,9 @@ async fn speech(
     if text.is_empty() {
         return Err((
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": {"message": "input is empty", "type": "invalid_request_error"}})),
+            Json(
+                serde_json::json!({"error": {"message": "input is empty", "type": "invalid_request_error"}}),
+            ),
         ));
     }
 
@@ -226,10 +261,21 @@ async fn speech(
         &state.config.default_voice,
     );
 
+    if let Some(pitch) = req.pitch {
+        if !pitch.is_finite() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(
+                    serde_json::json!({"error": {"message": "pitch must be a finite number", "type": "invalid_request_error"}}),
+                ),
+            ));
+        }
+    }
+
     let speed = req.speed.clamp(0.25, 4.0);
     let pitch_shift = req
         .pitch
-        .map(|semitones| semitones * (2f32.ln() / 12.0))
+        .map(|semitones| semitones_to_log_frequency(clamp_pitch_shift(semitones)))
         .unwrap_or(0.0);
     let pitch_range = req.pitch_range.unwrap_or(1.0).clamp(0.0, 3.0);
     let seed = req.seed.unwrap_or(0);
@@ -242,10 +288,12 @@ async fn speech(
     };
 
     let format = req.response_format.to_lowercase();
-    if !matches!(format.as_str(), "wav" | "pcm" | "pcm_s16le") {
+    if !is_supported_format(format.as_str()) {
         return Err((
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": {"message": "response_format must be wav or pcm", "type": "invalid_request_error"}})),
+            Json(
+                serde_json::json!({"error": {"message": "response_format must be wav or pcm", "type": "invalid_request_error"}}),
+            ),
         ));
     }
 
@@ -295,12 +343,8 @@ async fn speech(
                 let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
                 pcm.extend_from_slice(&v.to_le_bytes());
             }
-            let mut res = (
-                StatusCode::OK,
-                [(header::CONTENT_TYPE, "audio/pcm")],
-                pcm,
-            )
-                .into_response();
+            let mut res =
+                (StatusCode::OK, [(header::CONTENT_TYPE, "audio/pcm")], pcm).into_response();
             res.headers_mut().insert(
                 header::HeaderName::from_static("x-sample-rate"),
                 header::HeaderValue::from_str(&sample_rate.to_string()).unwrap(),
@@ -354,7 +398,8 @@ fn resolve_data_dir() -> Result<PathBuf, String> {
         return Ok(docker.to_path_buf());
     }
     // Local default
-    let home = std::env::var_os("HOME").ok_or("HOME not set and VOCA_HOME / MODELS_DIR not provided")?;
+    let home =
+        std::env::var_os("HOME").ok_or("HOME not set and VOCA_HOME / MODELS_DIR not provided")?;
     Ok(PathBuf::from(home).join(".local/share/voca"))
 }
 
@@ -410,18 +455,18 @@ async fn main() {
         "model ready"
     );
 
-    let state = Arc::new(AppState { tts, config: config.clone() });
+    let state = Arc::new(AppState {
+        tts,
+        config: config.clone(),
+    });
 
     let public = Router::new()
         .route("/health", get(health))
         .route("/v1/models", get(list_models));
 
-    let protected = Router::new()
-        .route("/v1/audio/speech", post(speech))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_middleware,
-        ));
+    let protected = Router::new().route("/v1/audio/speech", post(speech)).layer(
+        middleware::from_fn_with_state(state.clone(), auth_middleware),
+    );
 
     let app = Router::new()
         .merge(public)
@@ -476,4 +521,101 @@ async fn shutdown_signal() {
         _ = terminate => {},
     }
     info!("shutting down");
+}
+
+// ---------------------------------------------------------------------------
+// Tests (pure logic only — no model weights, `speak()` never runs here)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_pitch_shift_stays_within_one_octave() {
+        assert_eq!(clamp_pitch_shift(0.0), 0.0);
+        assert_eq!(clamp_pitch_shift(12.0), 12.0);
+        assert_eq!(clamp_pitch_shift(-12.0), -12.0);
+        assert_eq!(clamp_pitch_shift(13.0), 12.0);
+        assert_eq!(clamp_pitch_shift(-13.0), -12.0);
+        // NaN panics inside f32::clamp, so `speech()` rejects every non-finite
+        // request with 400 before calling this; infinities clamp as expected.
+        assert!(!f32::NAN.is_finite());
+        assert_eq!(clamp_pitch_shift(f32::INFINITY), 12.0);
+        assert_eq!(clamp_pitch_shift(f32::NEG_INFINITY), -12.0);
+    }
+
+    #[test]
+    fn semitones_map_to_log_frequency() {
+        assert_eq!(semitones_to_log_frequency(0.0), 0.0);
+        assert!((semitones_to_log_frequency(12.0) - 2f32.ln()).abs() < 1e-6);
+        assert!((semitones_to_log_frequency(-12.0) + 2f32.ln()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn normalize_voice_maps_aliases_and_keeps_unknown() {
+        for female in ["F2", "f2", "FEMALE", "female", "alloy", "NOVA", "shimmer"] {
+            assert_eq!(normalize_voice(female, "F2"), "F2", "{female}");
+        }
+        for male in ["M2", "m2", "MALE", "male", "echo", "ONYX", "fable"] {
+            assert_eq!(normalize_voice(male, "F2"), "M2", "{male}");
+        }
+        assert_eq!(normalize_voice("", "m2"), "M2");
+        assert_eq!(normalize_voice("  ", "F2"), "F2");
+        assert_eq!(normalize_voice(" custom ", "F2"), "CUSTOM");
+    }
+
+    #[test]
+    fn encode_wav_pcm16_writes_a_valid_header() {
+        let wav = encode_wav_pcm16(&[0.0, 1.0, -1.0], 24_000);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert_eq!(&wav[12..16], b"fmt ");
+        assert_eq!(u32::from_le_bytes(wav[16..20].try_into().unwrap()), 16);
+        assert_eq!(u16::from_le_bytes(wav[20..22].try_into().unwrap()), 1); // PCM
+        assert_eq!(u16::from_le_bytes(wav[22..24].try_into().unwrap()), 1); // mono
+        assert_eq!(
+            u32::from_le_bytes(wav[24..28].try_into().unwrap()),
+            24_000,
+            "sample rate"
+        );
+        assert_eq!(&wav[36..40], b"data");
+        assert_eq!(
+            u32::from_le_bytes(wav[40..44].try_into().unwrap()),
+            (3 * 2) as u32,
+            "data chunk length"
+        );
+        assert_eq!(wav.len(), 44 + 3 * 2);
+
+        let samples: Vec<i16> = wav[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| i16::from_le_bytes(*c))
+            .collect();
+        assert_eq!(samples, vec![0, 32767, -32767]);
+    }
+
+    #[test]
+    fn encode_wav_pcm16_empty_input_is_header_only() {
+        let wav = encode_wav_pcm16(&[], 24_000);
+        assert_eq!(wav.len(), 44);
+        assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 0);
+        assert_eq!(
+            u32::from_le_bytes(wav[4..8].try_into().unwrap()),
+            36,
+            "RIFF size for an empty payload"
+        );
+    }
+
+    #[test]
+    fn only_wav_and_pcm_formats_are_supported() {
+        for ok in ["wav", "pcm", "pcm_s16le"] {
+            assert!(is_supported_format(ok), "{ok} should be accepted");
+        }
+        // The caller lowercases first, so the helper only sees lower-case input.
+        for bad in ["mp3", "ogg", "flac", "wav ", ""] {
+            assert!(!is_supported_format(bad), "{bad} should be rejected");
+        }
+    }
 }
