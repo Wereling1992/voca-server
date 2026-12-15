@@ -1,36 +1,33 @@
 # voca-server
 
-[![GitHub](https://img.shields.io/badge/GitHub-Wereling1992%2Fvoca--server-blue?logo=github)](https://github.com/Wereling1992/voca-server)
+極快嘅英文文字轉語音（Text to Speech），由 [sultson/voca](https://github.com/sultson/voca) 驅動（即 [n4ze3m/tiny-voca](https://github.com/n4ze3m/tiny-voca) 嘅 Rust 重寫版）。佢講嘅係 OpenAI 語音 API，所以任何本來接 OpenAI 嘅工具，改個位就接得。
+
 [![Docker Pulls](https://img.shields.io/docker/pulls/wereling1992/voca-server)](https://hub.docker.com/r/wereling1992/voca-server)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/github/license/Wereling1992/voca-server.svg)](LICENSE)
 
-極快嘅**英文**文字轉語音（TTS）伺服器，由 [sultson/voca](https://github.com/sultson/voca) 驅動（即 [n4ze3m/tiny-voca](https://github.com/n4ze3m/tiny-voca) 嘅 Rust 重寫版）。佢講嘅係 OpenAI 語音 API，所以任何本來接 OpenAI 嘅工具，改個位就接得。
+- **資料來源：** 模型喺呢個 image 入面本機運行，冇雲端服務、冇對外連線
+- **運行方式：** 獨立 Docker container，只用 CPU，唔使 GPU，亦冇下載模型步驟
 
-- **資料來源** — 模型喺呢個 image 入面本機運行，冇雲端服務、冇對外連線。
-- **運行方式** — 獨立 Docker container，只用 CPU。唔使 GPU，亦冇下載模型步驟。
-
-**Docker Hub：** [wereling1992/voca-server](https://hub.docker.com/r/wereling1992/voca-server)
-
-English documentation is available in [English](README.md).
+English documentation: [README.md](README.md).
 
 ## 功能
 
-- OpenAI 相容 API（`POST /v1/audio/speech`），現有 OpenAI 客戶端唔使改都用得
-- **純 CPU** — 唔使 GPU
-- 極快（Rust + 細模型）
-- 模型已經打包入 image（約 19 MB），唔使掛載 volume
-- 兩把固定聲音（F2 女聲 / M2 男聲），另有 OpenAI 風格別名（`alloy`、`nova`、`echo`、`onyx` 等）
-- 可調語調 — 語速、音高偏移、音高變化幅度都可調
-- 拉完 image 之後完全離線可用
-- 可選 API key 認證
-- CORS 全開，瀏覽器端客戶端可直接呼叫
+- **OpenAI 相容 API：** `POST /v1/audio/speech`，現有 OpenAI 客戶端唔使改都用得。
+- **純 CPU：** 唔使 GPU。
+- **極快：** Rust 加細模型。
+- **唔使準備資料：** 模型已經打包入 image（約 19 MB），唔使掛載 volume。
+- **兩把聲音：** `F2`（女聲）同 `M2`（男聲），另有 OpenAI 風格別名（`alloy`、`nova`、`echo`、`onyx` 等）。
+- **可調語調：** 語速、音高偏移同音高變化幅度，決定聲音有幾快、有幾有起伏。
+- **完全離線：** image pull 咗返嚟之後就喺你本機網絡運行。
+- **可選 API key：** 設一個共用密鑰就要求認證。
+- **CORS 全開：** 瀏覽器端客戶端可以直接呼叫。
 
 ## 安裝
 
 ### Docker（推薦）
 
 1. 確認已經裝好 Docker 並正在運行。
-2. 拉取並啟動 container：
+2. 啟動 container：
 
    ```bash
    docker run -d \
@@ -51,11 +48,26 @@ English documentation is available in [English](README.md).
 
 ### Docker Compose
 
-```bash
-docker compose up -d
+repo 入面嘅 `docker-compose.yml` 係即用範例：
+
+```yaml
+services:
+  voca-server:
+    image: wereling1992/voca-server:latest
+    container_name: voca-server
+    ports:
+      - "3420:3420"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3420
+      - API_KEY=MySuperSafeKey
+      - REQUIRE_API_KEY=1
+      - DEFAULT_VOICE=F2
+      - RUST_LOG=voca_server=info
+    restart: unless-stopped
 ```
 
-完整 service 定義見 `docker-compose.yml`。
+用 `docker compose up -d` 跑起佢。
 
 ## 設定
 
@@ -140,13 +152,13 @@ action:
 
 ## 故障排除
 
-- **`/health` 冇反應** — 確認埠對映（`-p 3420:3420`）同 container 有冇運行：`docker logs voca-server`。
-- **`401 Invalid or missing API key`** — 你設咗 `REQUIRE_API_KEY=1`；用 `Authorization: Bearer <key>` 或 `x-api-key: <key>` 傳 key。
-- **`400 input is empty`** — `input` 去空白後必須係非空字串。
-- **`400 response_format must be wav or pcm`** — 只接受 `wav`、`pcm` 同 `pcm_s16le`。
-- **`400 pitch must be a finite number`** — `pitch` 唔可以係 `NaN` 或無限大；有限值會夾到 ±12 半音。
-- **聲音唔啱** — 未知嘅聲音名會傳去模型由模型拒絕；請用已知聲音或別名。
-- **啟動話搵唔到模型** — image 已經內含模型；若果你係自己跑 binary，請將 `VOCA_HOME` 指向放有 `tiny-voca.safetensors` 同 `phonemizer/` 嘅資料夾。
+- **`/health` 冇反應：** 確認埠對映（`-p 3420:3420`）同 container 有冇運行，用 `docker logs voca-server` 睇。
+- **`401 Invalid or missing API key`：** 你設咗 `REQUIRE_API_KEY=1`；用 `Authorization: Bearer <key>` 或 `x-api-key: <key>` 傳 key。
+- **`400 input is empty`：** `input` 去空白後必須係非空字串。
+- **`400 response_format must be wav or pcm`：** 只接受 `wav`、`pcm` 同 `pcm_s16le`。
+- **`400 pitch must be a finite number`：** `pitch` 唔可以係 `NaN` 或無限大；有限值會夾到 ±12 半音。
+- **聲音唔啱：** 未知嘅聲音名會傳去模型由模型拒絕；請用已知聲音或別名。
+- **啟動話搵唔到模型：** image 已經內含模型；若果你係自己跑 binary，請將 `VOCA_HOME` 指向放有 `tiny-voca.safetensors` 同 `phonemizer/` 嘅資料夾。
 
 ## 由原始碼建置
 
