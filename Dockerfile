@@ -1,14 +1,17 @@
 # syntax=docker/dockerfile:1.7
+# Multi-stage build → compact alpine runtime with the model baked in.
+# Upstream tiny-voca is pinned via VOCA_GIT_SHA below.
 
 # ---------------------------------------------------------------------------
-# Stage 1: build
+# Stage 1: compile (alpine → musl, statically linked binary)
 # ---------------------------------------------------------------------------
-# Need Rust >= 1.85 (some crates require edition2024 / rustc 1.85+)
-FROM rust:bookworm AS builder
+FROM rust:alpine AS builder
 
 # Pin upstream for reproducible builds
 # Override: docker build --build-arg VOCA_GIT_SHA=<sha> .
 ARG VOCA_GIT_SHA=03f91ae073fc
+
+RUN apk add --no-cache build-base git
 
 WORKDIR /src
 
@@ -25,28 +28,34 @@ WORKDIR /src/voca-server
 RUN sed -i 's|path = "../voca/crates/tiny-voca"|path = "/src/voca/crates/tiny-voca"|' Cargo.toml \
     && cat Cargo.toml
 
-RUN cargo build --release --locked
+RUN cargo build --release --locked \
+    && strip target/release/voca-server
 
 # ---------------------------------------------------------------------------
-# Stage 2: runtime
+# Stage 2: model data (~23 MB) fetched once, copied into the runtime image
 # ---------------------------------------------------------------------------
-FROM debian:bookworm-slim AS runtime
+FROM alpine:3.22 AS model
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache curl
 
-RUN useradd -r -u 1000 -m -d /home/voca voca
+RUN mkdir -p /models \
+    && curl -fsSL https://github.com/sultson/voca/releases/download/v0.1.0/voca-data.tar.gz \
+       | tar -xz -C /models \
+    && test -f /models/tiny-voca.safetensors \
+    && test -d /models/phonemizer
+
+# ---------------------------------------------------------------------------
+# Stage 3: runtime (alpine keeps a shell for docker exec)
+# ---------------------------------------------------------------------------
+FROM alpine:3.22 AS runtime
+
+RUN addgroup -S -g 1000 voca \
+    && adduser -S -D -H -u 1000 -G voca voca
 
 WORKDIR /app
 
 COPY --from=builder /src/voca-server/target/release/voca-server /usr/local/bin/voca-server
-
-# Model data (~19 MB)
-RUN mkdir -p /models \
-    && curl -fsSL https://github.com/sultson/voca/releases/download/v0.1.0/voca-data.tar.gz \
-       | tar -xz -C /models \
-    && chown -R voca:voca /models
+COPY --from=model --chown=voca:voca /models /models
 
 USER voca
 
@@ -61,7 +70,9 @@ ENV VOCA_HOME=/models \
 
 EXPOSE 3420
 
+# busybox wget ships with alpine: no curl / ca-certificates needed for a
+# plain-HTTP loopback probe.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:3420/health || exit 1
+    CMD wget -q -O /dev/null http://127.0.0.1:3420/health || exit 1
 
 ENTRYPOINT ["/usr/local/bin/voca-server"]
